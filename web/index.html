@@ -1,0 +1,1931 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fastgh web — GitHub 多镜像客户端</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #fff;
+    --border: #d9dde3;
+    --text: #1f2328;
+    --muted: #6b7280;
+    --accent: #0969da;
+    --ok: #1a7f37;
+    --bad: #cf222e;
+    --warn: #9a6700;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+  button, input, select {
+    font: inherit;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: #fff;
+    color: inherit;
+  }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { background: #f0f3f6; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+  button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+  button.danger:hover:not(:disabled) { filter: brightness(1.08); background: var(--bad); }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
+
+  header.topbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 8px 12px; background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  header.topbar label { display: flex; gap: 4px; align-items: center; }
+  #repo-input { width: 300px; }
+  #branch-input { width: 100px; }
+
+  .mirror-panel {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 12px;
+  }
+  .mirror-toolbar {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px;
+  }
+  .mirror-toolbar label { display: flex; gap: 4px; align-items: center; }
+  .table-wrap { overflow: auto; max-height: 220px; border: 1px solid var(--border); border-radius: 6px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { background: #eef1f4; position: sticky; top: 0; z-index: 1; }
+  tr:hover td { background: #f7fafd; }
+
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 8px;
+    padding: 8px 12px;
+    min-height: 400px;
+    min-width: 0;
+  }
+  .sidebar, .content {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar section { padding: 8px; border-bottom: 1px solid var(--border); }
+  .sidebar section.grow {
+    flex: 1; min-height: 0; display: flex; flex-direction: column; border-bottom: none;
+  }
+  .sidebar h3, .content h4 { margin: 0 0 6px; font-size: 13px; }
+  #repo-info {
+    margin: 0; white-space: pre-wrap;
+    font: 12px/1.5 Consolas, monospace;
+    max-height: 140px; overflow: auto;
+  }
+  .tree-head { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+  .tree-head .row { display: flex; gap: 6px; align-items: center; }
+  .tree-head input { flex: 1; min-width: 0; }
+  .tree {
+    flex: 1; min-height: 0; overflow: auto;
+    font: 12px/1.7 Consolas, monospace;
+    border: 1px solid var(--border); border-radius: 6px; padding: 2px;
+  }
+  .tree-row {
+    display: flex; align-items: center; gap: 4px;
+    padding: 0 4px; white-space: nowrap; border-radius: 3px;
+  }
+  .tree-row:hover { background: #eef6ff; }
+  .tree-row.selected { background: #e7f0fb; }
+  .tree-cb { margin: 0; flex: none; }
+  .tree-name { overflow: hidden; text-overflow: ellipsis; }
+  .tree-name.link { cursor: pointer; }
+  .tree-name.link:hover { color: var(--accent); text-decoration: underline; }
+  .tree-row.dir .tree-name { font-weight: 600; }
+  .tree-size { margin-left: auto; padding-left: 8px; color: var(--muted); font-size: 11px; }
+  .tree-ok { color: var(--ok); }
+  .tree-name.match { background: #fff8c5; }
+
+  .content { position: relative; }
+  .tabs {
+    display: flex; flex-wrap: wrap; gap: 2px;
+    padding: 6px 6px 0; border-bottom: 1px solid var(--border);
+  }
+  .tabs button { border-radius: 6px 6px 0 0; border-bottom: none; background: transparent; }
+  .tabs button.active { background: #fff; border-color: var(--border); font-weight: 600; }
+  .tab { display: none; flex: 1; overflow: auto; padding: 8px; min-height: 0; }
+  .tab.active { display: flex; flex-direction: column; }
+  .file-toolbar { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  pre.code, pre.readme {
+    margin: 0; flex: 1; overflow: auto; padding: 8px;
+    background: #f6f8fa; border: 1px solid var(--border); border-radius: 6px;
+    font: 12px/1.5 Consolas, monospace; white-space: pre;
+  }
+  pre.readme { white-space: pre-wrap; font-family: system-ui, sans-serif; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: 1; min-height: 0; }
+  .asset-box { display: flex; flex-direction: column; min-height: 0; }
+  .asset-box .table-wrap { max-height: none; flex: 1; }
+  .archive-box { margin-bottom: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+  .archive-box h3 { margin: 0 0 6px; font-size: 13px; }
+  #tag-list { max-height: 120px; overflow: auto; font: 12px/1.5 Consolas, monospace; }
+
+  /* 批量下载 */
+  .batch-toolbar {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px;
+  }
+  .batch-toolbar label { display: flex; gap: 4px; align-items: center; }
+  #path-display { width: 220px; }
+  .progress-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+  .progress { height: 8px; background: #e6e9ee; border-radius: 4px; overflow: hidden; margin: 6px 0; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .18s linear; }
+  .progress.small { height: 5px; margin: 4px 0 0; }
+  .progress.small > div { background: var(--ok); }
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0;
+  }
+  .stats > div { background: #f6f8fa; border-radius: 6px; padding: 6px 8px; }
+  .stats .label { color: var(--muted); font-size: 11px; }
+  .stats .value { font-weight: 600; }
+  .recent { margin-top: 8px; }
+  .recent-item {
+    display: flex; justify-content: space-between; gap: 8px;
+    font: 11px/1.6 Consolas, monospace; border-bottom: 1px dashed #eee; padding: 1px 0;
+  }
+  .recent-item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  footer.statusbar {
+    padding: 6px 12px; background: var(--panel);
+    border-top: 1px solid var(--border); color: var(--muted);
+  }
+
+  @media (max-width: 900px) {
+    .workspace { grid-template-columns: 1fr; }
+    .sidebar { max-height: 400px; }
+    .split { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <label>仓库 <input id="repo-input" list="repo-history" placeholder="owner/repo 或 GitHub 链接"></label>
+  <datalist id="repo-history"></datalist>
+  <label>分支 <input id="branch-input" value="main"></label>
+  <button id="load-btn">加载</button>
+  <button id="test-repo-btn">测试</button>
+  <span id="module-status" class="muted"></span>
+</header>
+
+<section class="mirror-panel">
+  <div class="mirror-toolbar">
+    <label>方案 <select id="scheme-select"></select></label>
+    <button id="import-btn">导入 JSON</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
+    <button id="export-btn">导出当前方案</button>
+    <button id="delete-scheme-btn">删除当前方案</button>
+    <button id="reset-btn">恢复默认</button>
+    <button id="m-select-all-btn">全选</button>
+    <button id="m-select-none-btn">全不选</button>
+    <button id="test-all-btn">测速全部</button>
+    <label><input type="checkbox" id="auto-sort" checked> 测速后自动排序</label>
+    <span id="mirror-status" class="muted">未检测</span>
+  </div>
+  <div class="table-wrap">
+    <table id="mirror-table">
+      <thead>
+        <tr><th>启用</th><th>名称</th><th>基础地址</th><th>测速</th><th>说明</th><th>操作</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+
+<main class="workspace">
+  <aside class="sidebar">
+    <section>
+      <h3>仓库信息</h3>
+      <pre id="repo-info">未加载</pre>
+    </section>
+    <section class="grow">
+      <div class="tree-head">
+        <div class="row">
+          <h3 style="margin:0;flex:1;">文件树</h3>
+          <span id="tree-count" class="muted">0</span>
+        </div>
+        <div class="row">
+          <input id="tree-search" placeholder="搜索路径…">
+        </div>
+      </div>
+      <div id="tree" class="tree">未加载</div>
+    </section>
+  </aside>
+
+  <section class="content">
+    <nav class="tabs">
+      <button data-tab="file" class="active">文件内容</button>
+      <button data-tab="readme">README</button>
+      <button data-tab="releases">Releases</button>
+      <button data-tab="archive">归档下载</button>
+      <button data-tab="batch">批量下载</button>
+    </nav>
+
+    <div id="tab-file" class="tab active">
+      <div class="file-toolbar">
+        <span id="file-path" class="muted">未选择文件</span>
+        <button id="download-file-btn" disabled>下载此文件</button>
+        <button id="open-file-btn" disabled>浏览器打开</button>
+      </div>
+      <pre id="file-content" class="code"></pre>
+    </div>
+
+    <div id="tab-readme" class="tab">
+      <pre id="readme-content" class="readme"></pre>
+    </div>
+
+    <div id="tab-releases" class="tab">
+      <div class="split">
+        <div class="table-wrap" style="max-height:none;">
+          <table id="releases-table">
+            <thead><tr><th>Tag</th><th>名称</th><th>日期</th><th>资产</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="asset-box">
+          <h4>Release 资产</h4>
+          <div class="table-wrap">
+            <table id="assets-table">
+              <thead><tr><th>文件</th><th>大小</th><th>操作</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-archive" class="tab">
+      <div class="archive-box">
+        <h3>分支最新代码 ZIP</h3>
+        <label>分支 <input id="archive-branch" value="main"></label>
+        <button id="download-branch-zip">下载分支 ZIP</button>
+      </div>
+      <div class="archive-box">
+        <h3>指定 Tag 归档 ZIP</h3>
+        <label>Tag <select id="tag-select"></select></label>
+        <button id="refresh-tags">刷新 Tag</button>
+        <button id="download-tag-zip">下载 Tag ZIP</button>
+        <pre id="tag-list" class="muted"></pre>
+      </div>
+    </div>
+
+    <div id="tab-batch" class="tab">
+      <div class="batch-toolbar">
+        <button id="select-all-btn">全选</button>
+        <button id="select-none-btn">全不选</button>
+        <button id="invert-btn">反选</button>
+        <button id="select-pending-btn">选择未下载</button>
+        <button id="clear-progress-btn">清除下载进度</button>
+      </div>
+      <div class="batch-toolbar">
+        <label>下载位置 <input id="path-display" readonly placeholder="未选择（使用浏览器下载）"></label>
+        <button id="choose-path-btn">选择位置</button>
+        <span id="fs-support" class="muted"></span>
+      </div>
+      <div class="batch-toolbar">
+        <button id="download-btn" class="primary">下载所选</button>
+        <button id="zip-btn" class="primary">打包为 ZIP</button>
+        <button id="cancel-btn" class="danger" disabled>取消</button>
+      </div>
+
+      <div class="progress-box">
+        <div class="row">
+          <span id="progress-text">就绪</span>
+          <span id="progress-percent" class="muted">0%</span>
+        </div>
+        <div class="progress"><div id="progress-bar"></div></div>
+
+        <div class="stats">
+          <div><div class="label">大小</div><div class="value" id="stat-size">0 B / 0 B</div></div>
+          <div><div class="label">速度</div><div class="value" id="stat-speed">0 B/s</div></div>
+          <div><div class="label">剩余</div><div class="value" id="stat-eta">--:--</div></div>
+          <div><div class="label">文件</div><div class="value" id="stat-files">0 / 0</div></div>
+        </div>
+
+        <div class="row"><span class="muted">当前文件</span><span id="current-file" class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">-</span></div>
+        <div class="progress small"><div id="current-file-bar"></div></div>
+
+        <div class="recent">
+          <div class="muted" style="font-size:11px;">最近处理</div>
+          <div id="recent-list"><span class="muted">暂无</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="statusbar"><span id="status">就绪 | 内置方案仅 jsDelivr 与直连；其他代理请导入 JSON</span></footer>
+
+<script>
+"use strict";
+
+/* ============================================================
+   常量
+   ============================================================ */
+const BUILTIN_SCHEME = {
+  id: "builtin-all",
+  name: "内置 · jsDelivr 与直连",
+  builtin: true,
+  mirrors: [
+    {
+      id: "m-jsdelivr",
+      name: "jsDelivr",
+      base: "https://cdn.jsdelivr.net",
+      formatFile: "https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}",
+      formatApi: "",
+      formatArchive: "",
+      formatAsset: "",
+      enabled: true,
+      priority: 0,
+      lastTestMs: -1,
+      lastTestOk: false,
+      lastTestNote: "",
+    },
+    {
+      id: "m-direct",
+      name: "GitHub Raw（直连）",
+      base: "https://raw.githubusercontent.com",
+      formatFile: "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}",
+      formatApi: "https://api.github.com/{api}",
+      formatArchive: "https://github.com/{owner}/{repo}/archive/{ref}.zip",
+      formatAsset: "{url}",
+      enabled: true,
+      priority: 1,
+      lastTestMs: -1,
+      lastTestOk: false,
+      lastTestNote: "",
+    },
+  ],
+};
+
+const README_NAMES = ["README.md", "readme.md", "Readme.md", "README.rst", "README.txt", "README"];
+const BINARY_EXTS = new Set([
+  "png", "jpg", "jpeg", "gif", "svg", "ico", "pdf", "zip", "gz", "tar",
+  "7z", "rar", "exe", "dll", "so", "dylib", "woff", "woff2", "ttf", "otf",
+  "mp3", "mp4", "webm", "wasm",
+]);
+const STORAGE_KEY = "fastgh.state.v1";
+const DL_KEY_PREFIX = "fastgh.dl.v1::";
+const HISTORY_KEY = "fastgh.history.v1";
+const MAX_HISTORY = 12;
+const TEST_OWNER = "octocat";
+const TEST_REPO = "Hello-World";
+const TEST_BRANCH = "master";
+
+/* ============================================================
+   全局状态
+   ============================================================ */
+let state = loadState();
+let repoState = { owner: "", repo: "", branch: "main", releases: [], currentFile: "" };
+
+// 文件树 / 选择 / 下载进度
+let files = [];                       // [{path,size}]
+let dirFiles = new Map();             // dirPath -> [file,...]
+let dirSizes = new Map();             // dirPath -> bytes
+let allDirs = [];                     // [dirPath]
+let selectedPaths = new Set();
+let downloadedPaths = new Set();
+let treeSearch = "";
+
+// 批量下载运行时
+const dl = {
+  active: false,
+  abort: null,
+  totalBytes: 0,
+  doneBytes: 0,
+  currentBytes: 0,
+  filesTotal: 0,
+  filesDone: 0,
+  lastBytes: 0,
+  lastTime: 0,
+  speed: 0,
+};
+let uiTimer = null;
+let recentFiles = [];
+
+// 目录写入
+const fsSupported = typeof window !== "undefined" && "showDirectoryPicker" in window;
+let rootDirHandle = null;
+
+// 历史记录
+let history = loadHistory();
+
+/* ============================================================
+   工具函数
+   ============================================================ */
+function genId(prefix) {
+  return prefix + Math.random().toString(16).slice(2, 10);
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function formatSize(n) {
+  n = Math.max(0, Number(n) || 0);
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+function formatTime(seconds) {
+  if (!isFinite(seconds) || seconds < 0) return "--:--";
+  seconds = Math.round(seconds);
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+function encodePath(path) {
+  return String(path || "").split("/").map(encodeURIComponent).join("/");
+}
+function cmpPath(a, b) {
+  const pa = a.split("/"), pb = b.split("/");
+  const n = Math.min(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    if (pa[i] === pb[i]) continue;
+    return pa[i] < pb[i] ? -1 : 1;
+  }
+  return pa.length - pb.length;
+}
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "download";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+
+/* ============================================================
+   方案 / 镜像管理（沿用原实现）
+   ============================================================ */
+function normalizeMirror(m) {
+  return {
+    id: m.id || genId("m-"),
+    name: m.name || "未命名镜像",
+    base: m.base || "",
+    formatFile: m.formatFile || "",
+    formatApi: m.formatApi || "",
+    formatArchive: m.formatArchive || "",
+    formatAsset: m.formatAsset || "",
+    enabled: m.enabled !== false,
+    priority: Number(m.priority || 0),
+    lastTestMs: Number(m.lastTestMs ?? -1),
+    lastTestOk: !!m.lastTestOk,
+    lastTestNote: m.lastTestNote || "",
+  };
+}
+function normalizeScheme(s) {
+  return {
+    id: s.id || genId("s-"),
+    name: s.name || "导入方案",
+    builtin: false,
+    mirrors: (s.mirrors || []).filter(m => m && typeof m === "object").map(normalizeMirror),
+  };
+}
+function loadState() {
+  let raw = {};
+  try {
+    raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+  } catch (e) { raw = {}; }
+  const imported = Array.isArray(raw.schemes)
+    ? raw.schemes.filter(s => s && !s.builtin).map(normalizeScheme).filter(s => s.mirrors.length)
+    : [];
+  const builtin = JSON.parse(JSON.stringify(BUILTIN_SCHEME));
+  const schemes = [builtin, ...imported];
+  let activeId = raw.activeSchemeId || builtin.id;
+  if (!schemes.find(s => s.id === activeId)) activeId = builtin.id;
+  return { schemes, activeSchemeId: activeId };
+}
+function saveState() {
+  const data = {
+    activeSchemeId: state.activeSchemeId,
+    schemes: state.schemes.filter(s => !s.builtin),
+  };
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+}
+function activeScheme() {
+  return state.schemes.find(s => s.id === state.activeSchemeId) || state.schemes[0];
+}
+function enabledMirrors() {
+  return activeScheme().mirrors
+    .filter(m => m.enabled !== false)
+    .slice()
+    .sort((a, b) => (a.priority || 0) - (b.priority || 0));
+}
+function expandFormat(fmt, mirror, ctx = {}) {
+  if (!fmt) return "";
+  const owner = ctx.owner || "";
+  const repo = ctx.repo || "";
+  const branch = ctx.branch || "";
+  const b = branch || "HEAD";
+  const ref = ctx.ref || b;
+  const path = encodePath(ctx.path || "");
+  const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${b}/${path}`;
+  const apiUrl = `https://api.github.com/${ctx.api || ""}`;
+  const archiveUrl = `https://github.com/${owner}/${repo}/archive/${ref}.zip`;
+  return fmt
+    .replaceAll("{base}", (mirror.base || "").replace(/\/+$/, ""))
+    .replaceAll("{owner}", owner)
+    .replaceAll("{repo}", repo)
+    .replaceAll("{branch}", b)
+    .replaceAll("{path}", path)
+    .replaceAll("{api}", ctx.api || "")
+    .replaceAll("{ref}", ref)
+    .replaceAll("{rawUrl}", rawUrl)
+    .replaceAll("{apiUrl}", apiUrl)
+    .replaceAll("{archiveUrl}", archiveUrl)
+    .replaceAll("{url}", ctx.url || "");
+}
+function buildCandidates(kind, ctx = {}) {
+  const key = "format" + kind[0].toUpperCase() + kind.slice(1);
+  return enabledMirrors()
+    .filter(m => m[key])
+    .map(m => ({ mirror: m, url: expandFormat(m[key], m, ctx) }))
+    .filter(x => x.url);
+}
+
+/* ============================================================
+   网络请求
+   ============================================================ */
+async function fetchWithMirrors(kind, ctx = {}, timeout = 15000, signal = null) {
+  const cands = buildCandidates(kind, ctx);
+  let lastErr = "无可用镜像";
+  for (const { mirror, url } of cands) {
+    if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeout);
+    const onAbort = () => ctrl.abort();
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      const resp = await fetch(url, { signal: ctrl.signal, redirect: "follow" });
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (resp.ok) return { resp, mirror, url };
+      lastErr = `HTTP ${resp.status}`;
+    } catch (e) {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+      lastErr = e.name || String(e);
+    }
+  }
+  throw new Error(lastErr);
+}
+async function fetchText(kind, ctx) {
+  const { resp, mirror } = await fetchWithMirrors(kind, ctx);
+  return { text: await resp.text(), mirror };
+}
+async function fetchJson(kind, ctx) {
+  const { resp, mirror } = await fetchWithMirrors(kind, ctx);
+  return { data: await resp.json(), mirror };
+}
+async function readBody(resp, total, onProgress) {
+  if (!resp.body || !resp.body.getReader) {
+    const buf = new Uint8Array(await resp.arrayBuffer());
+    if (onProgress) onProgress(buf.length, buf.length || total);
+    return buf;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.byteLength;
+    if (onProgress) onProgress(received, total);
+  }
+  const out = new Uint8Array(received);
+  let off = 0;
+  for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+  return out;
+}
+async function downloadBinaryWithMirrors(kind, ctx, { signal, onProgress } = {}) {
+  const cands = buildCandidates(kind, ctx);
+  if (!cands.length) throw new Error("当前方案没有可用的文件镜像");
+  let lastErr = "无可用镜像";
+  for (const { mirror, url } of cands) {
+    if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+    try {
+      const resp = await fetch(url, { signal, redirect: "follow" });
+      if (!resp.ok) { lastErr = "HTTP " + resp.status; continue; }
+      const total = Number(resp.headers.get("content-length")) || 0;
+      const data = await readBody(resp, total, onProgress);
+      return { data, mirror, url };
+    } catch (e) {
+      if (e.name === "AbortError") throw e;
+      lastErr = e.message || String(e);
+    }
+  }
+  throw new Error(lastErr);
+}
+
+/* ============================================================
+   DOM 引用
+   ============================================================ */
+const schemeSelect = document.getElementById("scheme-select");
+const mirrorTable = document.getElementById("mirror-table");
+const mirrorStatus = document.getElementById("mirror-status");
+const autoSortEl = document.getElementById("auto-sort");
+const repoInput = document.getElementById("repo-input");
+const branchInput = document.getElementById("branch-input");
+const repoInfo = document.getElementById("repo-info");
+const treeEl = document.getElementById("tree");
+const treeCountEl = document.getElementById("tree-count");
+const treeSearchEl = document.getElementById("tree-search");
+const filePathEl = document.getElementById("file-path");
+const fileContentEl = document.getElementById("file-content");
+const downloadFileBtn = document.getElementById("download-file-btn");
+const openFileBtn = document.getElementById("open-file-btn");
+const readmeContent = document.getElementById("readme-content");
+const releasesTable = document.getElementById("releases-table");
+const assetsTable = document.getElementById("assets-table");
+const archiveBranchEl = document.getElementById("archive-branch");
+const tagSelect = document.getElementById("tag-select");
+const tagList = document.getElementById("tag-list");
+const statusEl = document.getElementById("status");
+const moduleStatusEl = document.getElementById("module-status");
+
+const pathDisplay = document.getElementById("path-display");
+const fsSupportEl = document.getElementById("fs-support");
+const downloadBtn = document.getElementById("download-btn");
+const zipBtn = document.getElementById("zip-btn");
+const cancelBtn = document.getElementById("cancel-btn");
+const progressTextEl = document.getElementById("progress-text");
+const progressPercentEl = document.getElementById("progress-percent");
+const progressBarEl = document.getElementById("progress-bar");
+const statSizeEl = document.getElementById("stat-size");
+const statSpeedEl = document.getElementById("stat-speed");
+const statEtaEl = document.getElementById("stat-eta");
+const statFilesEl = document.getElementById("stat-files");
+const currentFileEl = document.getElementById("current-file");
+const currentFileBarEl = document.getElementById("current-file-bar");
+const recentListEl = document.getElementById("recent-list");
+
+const moduleStatus = { meta: null, tree: null, readme: null, releases: null };
+
+/* ============================================================
+   状态栏 / 模块状态
+   ============================================================ */
+function status(msg) { statusEl.textContent = msg; }
+function setModule(name, value) {
+  moduleStatus[name] = value;
+  moduleStatusEl.textContent = "模块: " + Object.entries(moduleStatus)
+    .map(([k, v]) => `${k}:${v === true ? "✓" : v === false ? "✗" : "…"}`)
+    .join(" | ");
+}
+
+/* ============================================================
+   镜像面板渲染
+   ============================================================ */
+function renderSchemeSelect() {
+  schemeSelect.innerHTML = "";
+  for (const s of state.schemes) {
+    const opt = document.createElement("option");
+    opt.value = s.id;
+    opt.textContent = s.name + (s.builtin ? "（内置）" : "");
+    schemeSelect.appendChild(opt);
+  }
+  schemeSelect.value = state.activeSchemeId;
+}
+function renderMirrors() {
+  const tbody = mirrorTable.querySelector("tbody");
+  tbody.innerHTML = "";
+  const mirrors = activeScheme().mirrors.slice().sort((a, b) => (a.priority || 0) - (b.priority || 0));
+  for (const m of mirrors) {
+    const tr = document.createElement("tr");
+
+    const tdEnable = document.createElement("td");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = m.enabled !== false;
+    cb.onchange = () => { m.enabled = cb.checked; saveState(); };
+    tdEnable.appendChild(cb);
+    tr.appendChild(tdEnable);
+
+    const tdName = document.createElement("td");
+    tdName.textContent = m.name;
+    tr.appendChild(tdName);
+
+    const tdBase = document.createElement("td");
+    tdBase.textContent = m.base || "（内置完整 URL）";
+    tr.appendChild(tdBase);
+
+    const tdTest = document.createElement("td");
+    if (m.lastTestOk) {
+      tdTest.textContent = `✓ ${m.lastTestMs} ms`;
+      tdTest.className = "ok";
+    } else if (m.lastTestNote) {
+      tdTest.textContent = "✗";
+      tdTest.className = "bad";
+    } else {
+      tdTest.textContent = "-";
+    }
+    tr.appendChild(tdTest);
+
+    const tdNote = document.createElement("td");
+    tdNote.textContent = m.lastTestNote || "";
+    tr.appendChild(tdNote);
+
+    const tdOps = document.createElement("td");
+    const testBtn = document.createElement("button");
+    testBtn.textContent = "测速";
+    testBtn.onclick = async () => {
+      testBtn.disabled = true;
+      const r = await testMirror(m);
+      m.lastTestMs = r.ms;
+      m.lastTestOk = r.ok;
+      m.lastTestNote = r.note;
+      saveState();
+      renderMirrors();
+    };
+    const upBtn = document.createElement("button");
+    upBtn.textContent = "上移";
+    upBtn.onclick = () => moveMirror(m.id, -1);
+    const downBtn = document.createElement("button");
+    downBtn.textContent = "下移";
+    downBtn.onclick = () => moveMirror(m.id, 1);
+    tdOps.append(testBtn, upBtn, downBtn);
+    tr.appendChild(tdOps);
+
+    tbody.appendChild(tr);
+  }
+}
+function moveMirror(id, delta) {
+  const scheme = activeScheme();
+  const mirrors = scheme.mirrors.slice().sort((a, b) => (a.priority || 0) - (b.priority || 0));
+  const idx = mirrors.findIndex(m => m.id === id);
+  const target = idx + delta;
+  if (idx < 0 || target < 0 || target >= mirrors.length) return;
+  [mirrors[idx], mirrors[target]] = [mirrors[target], mirrors[idx]];
+  mirrors.forEach((m, i) => { m.priority = i; });
+  saveState();
+  renderMirrors();
+}
+function sortMirrors() {
+  const scheme = activeScheme();
+  scheme.mirrors.sort((a, b) => {
+    if (!!a.lastTestOk !== !!b.lastTestOk) return a.lastTestOk ? -1 : 1;
+    if (a.lastTestOk && b.lastTestOk) return (a.lastTestMs || 0) - (b.lastTestMs || 0);
+    return 0;
+  });
+  scheme.mirrors.forEach((m, i) => { m.priority = i; });
+  saveState();
+  renderMirrors();
+}
+async function testMirror(m) {
+  let url = "";
+  if (m.formatFile) {
+    url = expandFormat(m.formatFile, m, { owner: TEST_OWNER, repo: TEST_REPO, branch: TEST_BRANCH, path: "README" });
+  } else if (m.formatArchive) {
+    url = expandFormat(m.formatArchive, m, { owner: TEST_OWNER, repo: TEST_REPO, ref: TEST_BRANCH });
+  } else if (m.formatApi) {
+    url = expandFormat(m.formatApi, m, { owner: TEST_OWNER, repo: TEST_REPO, api: `repos/${TEST_OWNER}/${TEST_REPO}` });
+  } else {
+    return { ok: false, ms: -1, note: "无可用格式" };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const t0 = performance.now();
+  try {
+    const resp = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(timer);
+    const ms = Math.round(performance.now() - t0);
+    return { ok: resp.ok, ms: resp.ok ? ms : -1, note: resp.ok ? "OK" : `HTTP ${resp.status}` };
+  } catch (e) {
+    clearTimeout(timer);
+    return { ok: false, ms: -1, note: e.name || String(e) };
+  }
+}
+async function testAll() {
+  const mirrors = activeScheme().mirrors.filter(m => m.enabled !== false);
+  if (!mirrors.length) return;
+  mirrorStatus.textContent = "检测中…";
+  const queue = mirrors.slice();
+  let done = 0;
+  async function worker() {
+    while (queue.length) {
+      const m = queue.shift();
+      const r = await testMirror(m);
+      m.lastTestMs = r.ms;
+      m.lastTestOk = r.ok;
+      m.lastTestNote = r.note;
+      done++;
+      mirrorStatus.textContent = `检测中… ${done}/${mirrors.length}`;
+      renderMirrors();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, mirrors.length) }, worker));
+  if (autoSortEl.checked) sortMirrors();
+  saveState();
+  renderMirrors();
+  const okCount = mirrors.filter(m => m.lastTestOk).length;
+  mirrorStatus.textContent = `完成：${okCount}/${mirrors.length} 可用`;
+  status(`测速完成：${okCount}/${mirrors.length} 可用`);
+}
+function importSchemes(text) {
+  let obj;
+  try { obj = JSON.parse(text); }
+  catch (e) { alert("JSON 解析失败：" + e.message); return; }
+  let arr;
+  if (obj && Array.isArray(obj.schemes)) arr = obj.schemes;
+  else if (obj && Array.isArray(obj.mirrors)) arr = [obj];
+  else { alert("没有找到有效的镜像方案"); return; }
+
+  let lastId = null;
+  for (const s of arr) {
+    if (!s || !Array.isArray(s.mirrors) || !s.mirrors.length) continue;
+    const scheme = normalizeScheme(s);
+    if (!scheme.mirrors.length) continue;
+    state.schemes.push(scheme);
+    lastId = scheme.id;
+  }
+  if (!lastId) { alert("方案中没有镜像项"); return; }
+  state.activeSchemeId = lastId;
+  saveState();
+  renderSchemeSelect();
+  renderMirrors();
+  status("已导入镜像方案");
+}
+function exportActive() {
+  const s = activeScheme();
+  const data = { version: 2, id: s.id, name: s.name, builtin: !!s.builtin, mirrors: s.mirrors };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = (s.name || "scheme") + ".json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/* ============================================================
+   仓库解析
+   ============================================================ */
+function parseRepoSpec(text) {
+  text = (text || "").trim();
+  if (!text) return null;
+  if (/^https?:\/\//i.test(text)) {
+    try {
+      const u = new URL(text);
+      const segs = u.pathname.split("/").filter(Boolean);
+      if (segs.length >= 2) {
+        let branch = "";
+        const treeIdx = segs.indexOf("tree");
+        if (treeIdx >= 0 && segs[treeIdx + 1]) branch = segs[treeIdx + 1];
+        return { owner: segs[0], repo: segs[1].replace(/\.git$/, ""), branch };
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  const parts = text.split("@");
+  if (parts.length >= 3) {
+    return { owner: parts[0], repo: parts[1].replace(/\.git$/, ""), branch: parts.slice(2).join("@") };
+  }
+  if (parts.length === 2 && !parts[0].includes("/")) {
+    return { owner: parts[0], repo: parts[1].replace(/\.git$/, ""), branch: "" };
+  }
+  if (parts.length === 2 && parts[0].includes("/")) {
+    const [owner, repo] = parts[0].split("/");
+    return { owner, repo: (repo || "").replace(/\.git$/, ""), branch: parts[1] };
+  }
+  const [owner, repo] = text.split("/");
+  if (owner && repo) return { owner, repo: repo.replace(/\.git$/, ""), branch: "" };
+  return null;
+}
+
+/* ============================================================
+   标签页
+   ============================================================ */
+function setActiveTab(name) {
+  document.querySelectorAll(".tabs button").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  document.querySelectorAll(".tab").forEach(t => {
+    t.classList.toggle("active", t.id === "tab-" + name);
+  });
+}
+
+/* ============================================================
+   历史记录
+   ============================================================ */
+function loadHistory() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch (e) { return []; }
+}
+function saveHistory() {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
+}
+function renderHistoryDatalist() {
+  const dlEl = document.getElementById("repo-history");
+  dlEl.innerHTML = "";
+  for (const h of history) {
+    const opt = document.createElement("option");
+    opt.value = `${h.owner}/${h.repo}`;
+    opt.label = `${h.branch} · 已下载 ${h.downloaded || 0}/${h.total || "?"}`;
+    dlEl.appendChild(opt);
+  }
+}
+function pushHistory() {
+  const { owner, repo, branch } = repoState;
+  if (!owner || !repo) return;
+  const idx = history.findIndex(h => h.owner === owner && h.repo === repo && h.branch === branch);
+  if (idx >= 0) history.splice(idx, 1);
+  history.unshift({
+    owner, repo, branch,
+    ts: Date.now(),
+    total: files.length,
+    downloaded: downloadedPaths.size,
+  });
+  if (history.length > MAX_HISTORY) history.length = MAX_HISTORY;
+  saveHistory();
+  renderHistoryDatalist();
+}
+function updateHistoryCount() {
+  const { owner, repo, branch } = repoState;
+  const item = history.find(h => h.owner === owner && h.repo === repo && h.branch === branch);
+  if (item) {
+    item.downloaded = downloadedPaths.size;
+    item.total = files.length || item.total;
+    saveHistory();
+    renderHistoryDatalist();
+  }
+}
+
+/* ============================================================
+   下载进度持久化
+   ============================================================ */
+function repoKeyOf() {
+  const { owner, repo, branch } = repoState;
+  return `${DL_KEY_PREFIX}${owner}/${repo}@${branch}`;
+}
+function loadDownloaded() {
+  downloadedPaths = new Set();
+  try {
+    const raw = localStorage.getItem(repoKeyOf());
+    if (raw) (JSON.parse(raw) || []).forEach(p => downloadedPaths.add(p));
+  } catch (e) { downloadedPaths = new Set(); }
+}
+function saveDownloaded() {
+  try { localStorage.setItem(repoKeyOf(), JSON.stringify([...downloadedPaths])); } catch (e) {}
+  updateHistoryCount();
+}
+
+/* ============================================================
+   仓库加载
+   ============================================================ */
+async function loadRepo() {
+  const parsed = parseRepoSpec(repoInput.value);
+  if (!parsed) { alert("请输入 owner/repo 或有效的 GitHub 链接"); return; }
+  repoState.owner = parsed.owner;
+  repoState.repo = parsed.repo;
+  repoState.branch = parsed.branch || branchInput.value.trim() || "main";
+  repoState.currentFile = "";
+  repoState.releases = [];
+
+  files = [];
+  dirFiles = new Map();
+  dirSizes = new Map();
+  allDirs = [];
+  selectedPaths = new Set();
+  downloadedPaths = new Set();
+  treeSearch = "";
+  treeSearchEl.value = "";
+
+  filePathEl.textContent = "未选择文件";
+  fileContentEl.textContent = "";
+  downloadFileBtn.disabled = true;
+  openFileBtn.disabled = true;
+  readmeContent.textContent = "";
+  releasesTable.querySelector("tbody").innerHTML = "";
+  assetsTable.querySelector("tbody").innerHTML = "";
+  tagSelect.innerHTML = "";
+  tagList.textContent = "";
+  treeEl.textContent = "加载中…";
+  treeCountEl.textContent = "0";
+  for (const k of Object.keys(moduleStatus)) moduleStatus[k] = null;
+  setModule("meta", null);
+  status(`加载 ${repoState.owner}/${repoState.repo} ...`);
+
+  const branch = await loadMeta();
+  repoState.branch = branch;
+  branchInput.value = branch;
+  archiveBranchEl.value = branch;
+
+  loadDownloaded();
+  await Promise.allSettled([loadTree(), loadReadme(), loadReleases()]);
+  pushHistory();
+  updateCounts();
+}
+
+async function loadMeta() {
+  const { owner, repo, branch } = repoState;
+  repoInfo.textContent = "加载中…";
+  try {
+    const api = `repos/${owner}/${repo}`;
+    const { data } = await fetchJson("api", { owner, repo, branch, api });
+    const b = data.default_branch || branch;
+    repoInfo.textContent =
+      `仓库: ${data.full_name || owner + "/" + repo}\n` +
+      `描述: ${data.description || "无"}\n` +
+      `⭐ ${data.stargazers_count ?? "?"}  🍴 ${data.forks_count ?? "?"}  👀 ${data.watchers_count ?? "?"}\n` +
+      `语言: ${data.language || "N/A"}\n` +
+      `默认分支: ${b}\n` +
+      `更新: ${String(data.updated_at || "").slice(0, 10)}`;
+    setModule("meta", true);
+    return b;
+  } catch (e) {
+    repoInfo.textContent =
+      `仓库: ${owner}/${repo}\n分支: ${branch}\n\n` +
+      `[元数据获取失败]\n${e.message}\n\n` +
+      "公共 gh 代理普遍不转发 api.github.com；可导入支持 API 的代理，或手动修改分支后重试。";
+    setModule("meta", false);
+    return branch;
+  }
+}
+
+async function loadTree() {
+  const { owner, repo, branch } = repoState;
+  treeEl.textContent = "加载中…";
+  try {
+    const api = `repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
+    const { data } = await fetchJson("api", { owner, repo, branch, api });
+    const tree = data.tree || [];
+    files = tree.filter(it => it.type === "blob").map(it => ({ path: it.path, size: it.size || 0 }));
+    buildDirIndex();
+    renderTree();
+    setModule("tree", true);
+    status(`文件树已加载 (${files.length} 个文件)` + (data.truncated ? "（已截断）" : ""));
+  } catch (e) {
+    treeEl.textContent = "文件树加载失败：" + e.message;
+    setModule("tree", false);
+    status("文件树加载失败");
+  }
+}
+
+function buildDirIndex() {
+  dirFiles = new Map();
+  dirSizes = new Map();
+  const dirSet = new Set();
+  for (const f of files) {
+    const parts = f.path.split("/");
+    let cur = "";
+    for (let i = 0; i < parts.length - 1; i++) {
+      cur = cur ? cur + "/" + parts[i] : parts[i];
+      dirSet.add(cur);
+      let arr = dirFiles.get(cur);
+      if (!arr) { arr = []; dirFiles.set(cur, arr); }
+      arr.push(f);
+      dirSizes.set(cur, (dirSizes.get(cur) || 0) + f.size);
+    }
+  }
+  allDirs = Array.from(dirSet);
+}
+
+function filesInDir(dirPath) {
+  return dirFiles.get(dirPath) || [];
+}
+
+/* ============================================================
+   文件树渲染
+   ============================================================ */
+function renderTree() {
+  const scrollTop = treeEl.scrollTop;
+  if (!repoState.owner) { treeEl.textContent = "未加载"; return; }
+  if (!files.length) { treeEl.textContent = "无文件"; treeCountEl.textContent = "0"; return; }
+
+  const q = treeSearch.trim().toLowerCase();
+
+  const entries = [];
+  for (const d of allDirs) entries.push({ path: d, dir: true, size: dirSizes.get(d) || 0 });
+  for (const f of files) entries.push({ path: f.path, dir: false, size: f.size });
+  entries.sort((a, b) => cmpPath(a.path, b.path));
+
+  let visible = entries;
+  if (q) {
+    const keep = new Set();
+    for (const e of entries) {
+      if (e.path.toLowerCase().includes(q)) {
+        keep.add(e.path);
+        const parts = e.path.split("/");
+        let cur = "";
+        for (let i = 0; i < parts.length - 1; i++) {
+          cur = cur ? cur + "/" + parts[i] : parts[i];
+          keep.add(cur);
+        }
+      }
+    }
+    visible = entries.filter(e => keep.has(e.path));
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const e of visible) {
+    const depth = e.path.split("/").length - 1;
+    const row = document.createElement("div");
+    row.className = "tree-row" + (e.dir ? " dir" : "");
+    row.dataset.path = e.path;
+    row.dataset.dir = e.dir ? "1" : "0";
+    row.style.paddingLeft = (depth * 12 + 4) + "px";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "tree-cb";
+    cb.addEventListener("change", () => onToggleEntry(e, cb.checked));
+    row.appendChild(cb);
+
+    const name = document.createElement("span");
+    name.className = "tree-name";
+    name.textContent = e.path.split("/").pop() + (e.dir ? "/" : "");
+    name.title = e.path;
+    if (q && e.path.toLowerCase().includes(q)) name.classList.add("match");
+    if (!e.dir) {
+      name.classList.add("link");
+      name.addEventListener("click", () => loadFile(e.path));
+    }
+    row.appendChild(name);
+
+    const sizeEl = document.createElement("span");
+    sizeEl.className = "tree-size";
+    sizeEl.textContent = formatSize(e.size);
+    row.appendChild(sizeEl);
+
+    if (!e.dir && downloadedPaths.has(e.path)) {
+      const okEl = document.createElement("span");
+      okEl.className = "tree-ok";
+      okEl.textContent = "✓";
+      row.appendChild(okEl);
+    }
+
+    frag.appendChild(row);
+  }
+
+  treeEl.innerHTML = "";
+  treeEl.appendChild(frag);
+  treeEl.scrollTop = scrollTop;
+  updateSelectionUI();
+}
+
+function onToggleEntry(entry, checked) {
+  if (entry.dir) {
+    const kids = filesInDir(entry.path);
+    for (const f of kids) {
+      if (checked) selectedPaths.add(f.path);
+      else selectedPaths.delete(f.path);
+    }
+  } else {
+    if (checked) selectedPaths.add(entry.path);
+    else selectedPaths.delete(entry.path);
+  }
+  updateSelectionUI();
+}
+
+function updateSelectionUI() {
+  treeEl.querySelectorAll(".tree-row").forEach(row => {
+    const path = row.dataset.path;
+    const isDir = row.dataset.dir === "1";
+    const cb = row.querySelector(".tree-cb");
+    if (!cb) return;
+    if (isDir) {
+      const kids = filesInDir(path);
+      let sel = 0;
+      for (const f of kids) if (selectedPaths.has(f.path)) sel++;
+      cb.checked = kids.length > 0 && sel === kids.length;
+      cb.indeterminate = sel > 0 && sel < kids.length;
+      row.classList.toggle("selected", sel > 0);
+    } else {
+      const sel = selectedPaths.has(path);
+      cb.checked = sel;
+      cb.indeterminate = false;
+      row.classList.toggle("selected", sel);
+    }
+  });
+  updateCounts();
+}
+
+function updateCounts() {
+  const selCount = files.filter(f => selectedPaths.has(f.path)).length;
+  const dlCount = files.filter(f => downloadedPaths.has(f.path)).length;
+  const totalSize = files.reduce((s, f) => s + f.size, 0);
+  treeCountEl.textContent = `${files.length} 文件 / ${formatSize(totalSize)}`;
+  if (document.getElementById("stat-files")) {
+    if (!dl.active) {
+      statFilesEl.textContent = `${dlCount} / ${files.length}`;
+      statSizeEl.textContent = `0 B / ${formatSize(totalSize)}`;
+      progressTextEl.textContent = files.length
+        ? `已选 ${selCount} · 已下载 ${dlCount} · 总计 ${files.length}`
+        : "就绪";
+      progressPercentEl.textContent = files.length ? Math.round(dlCount / files.length * 100) + "%" : "0%";
+      progressBarEl.style.width = (files.length ? dlCount / files.length * 100 : 0) + "%";
+    }
+  }
+}
+
+/* ============================================================
+   文件 / README / Releases
+   ============================================================ */
+async function loadReadme() {
+  const { owner, repo, branch } = repoState;
+  readmeContent.textContent = "加载中…";
+  for (const name of README_NAMES) {
+    try {
+      const { text, mirror } = await fetchText("file", { owner, repo, branch, path: name });
+      readmeContent.textContent = text;
+      setModule("readme", true);
+      status(`README: ${name}（${mirror.name}）`);
+      return;
+    } catch (e) { /* 继续下一个文件名 */ }
+  }
+  readmeContent.textContent = "[未找到 README]";
+  setModule("readme", false);
+}
+
+async function loadFile(path) {
+  const { owner, repo, branch } = repoState;
+  repoState.currentFile = path;
+  filePathEl.textContent = path;
+  downloadFileBtn.disabled = false;
+  openFileBtn.disabled = false;
+  setActiveTab("file");
+  const ext = path.split(".").pop().toLowerCase();
+  if (BINARY_EXTS.has(ext)) {
+    fileContentEl.textContent = `[资源文件: ${path}]\n\n点击「下载此文件」或「浏览器打开」。`;
+    return;
+  }
+  fileContentEl.textContent = "加载中…";
+  try {
+    const { text, mirror } = await fetchText("file", { owner, repo, branch, path });
+    fileContentEl.textContent = text;
+    status(`已加载 ${path}（${mirror.name}）`);
+  } catch (e) {
+    fileContentEl.textContent = `[无法获取]\n\n${path}\n\n${e.message}`;
+    status("文件加载失败");
+  }
+}
+
+async function loadReleases() {
+  const { owner, repo, branch } = repoState;
+  try {
+    const api = `repos/${owner}/${repo}/releases?per_page=30`;
+    const { data } = await fetchJson("api", { owner, repo, branch, api });
+    repoState.releases = Array.isArray(data) ? data : [];
+    renderReleases();
+    setModule("releases", true);
+    status(`Releases 已加载 (${repoState.releases.length} 个)`);
+  } catch (e) {
+    releasesTable.querySelector("tbody").innerHTML = "";
+    setModule("releases", false);
+    status("Releases 加载失败：" + e.message);
+  }
+}
+
+function renderReleases() {
+  const tbody = releasesTable.querySelector("tbody");
+  tbody.innerHTML = "";
+  assetsTable.querySelector("tbody").innerHTML = "";
+  for (const rel of repoState.releases) {
+    const tr = document.createElement("tr");
+    const tag = rel.tag_name || "";
+    const name = rel.name || tag;
+    const date = (rel.published_at || "").slice(0, 10);
+    const count = (rel.assets || []).length;
+    for (const text of [tag, name, date, String(count)]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.appendChild(td);
+    }
+    tr.onclick = () => renderAssets(rel);
+    tbody.appendChild(tr);
+  }
+}
+
+function renderAssets(rel) {
+  const tbody = assetsTable.querySelector("tbody");
+  tbody.innerHTML = "";
+  for (const a of rel.assets || []) {
+    const tr = document.createElement("tr");
+    const tdName = document.createElement("td");
+    tdName.textContent = a.name || "";
+    const tdSize = document.createElement("td");
+    tdSize.textContent = formatSize(a.size || 0);
+    const tdOps = document.createElement("td");
+    const btn = document.createElement("button");
+    btn.textContent = "下载";
+    btn.onclick = () => downloadAsset(a);
+    tdOps.appendChild(btn);
+    tr.append(tdName, tdSize, tdOps);
+    tbody.appendChild(tr);
+  }
+}
+
+function downloadUrl(url, filename) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "";
+  a.target = "_blank";
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+function downloadCurrentFile() {
+  const path = repoState.currentFile;
+  if (!path) return;
+  const cands = buildCandidates("file", {
+    owner: repoState.owner, repo: repoState.repo, branch: repoState.branch, path,
+  });
+  if (!cands.length) { alert("当前方案没有可用的文件下载镜像"); return; }
+  downloadUrl(cands[0].url, path.split("/").pop());
+}
+
+function openCurrentFile() {
+  const path = repoState.currentFile;
+  if (!path) return;
+  const cands = buildCandidates("file", {
+    owner: repoState.owner, repo: repoState.repo, branch: repoState.branch, path,
+  });
+  if (!cands.length) { alert("当前方案没有可用的文件镜像"); return; }
+  window.open(cands[0].url, "_blank", "noopener");
+}
+
+function downloadBranchZip() {
+  const { owner, repo } = repoState;
+  if (!owner || !repo) { alert("请先加载仓库"); return; }
+  const branch = archiveBranchEl.value.trim() || repoState.branch;
+  const cands = buildCandidates("archive", { owner, repo, branch, ref: branch });
+  if (!cands.length) { alert("当前方案没有归档下载镜像"); return; }
+  downloadUrl(cands[0].url, `${repo}-${branch}.zip`);
+}
+
+async function refreshTags() {
+  const { owner, repo, branch } = repoState;
+  if (!owner || !repo) return;
+  let tags = repoState.releases.map(r => r.tag_name).filter(Boolean);
+  if (!tags.length) {
+    try {
+      const api = `repos/${owner}/${repo}/tags?per_page=100`;
+      const { data } = await fetchJson("api", { owner, repo, branch, api });
+      tags = (Array.isArray(data) ? data : []).map(t => t.name).filter(Boolean);
+    } catch (e) { /* ignore */ }
+  }
+  tagSelect.innerHTML = "";
+  for (const t of tags) {
+    const opt = document.createElement("option");
+    opt.value = t;
+    opt.textContent = t;
+    tagSelect.appendChild(opt);
+  }
+  tagList.textContent = tags.length ? tags.join("\n") : "[未能获取 Tag 列表，API 不可达]";
+  status(tags.length ? `Tag 列表: ${tags.length} 个` : "Tag 列表加载失败");
+}
+
+function downloadTagZip() {
+  const { owner, repo } = repoState;
+  if (!owner || !repo) { alert("请先加载仓库"); return; }
+  const tag = tagSelect.value;
+  if (!tag) { alert("请先刷新并选择一个 Tag"); return; }
+  const cands = buildCandidates("archive", { owner, repo, branch: repoState.branch, ref: tag });
+  if (!cands.length) { alert("当前方案没有归档下载镜像"); return; }
+  downloadUrl(cands[0].url, `${repo}-${tag}.zip`);
+}
+
+function downloadAsset(asset) {
+  const { owner, repo, branch } = repoState;
+  const url = asset.browser_download_url || "";
+  if (!url) { alert("该资产没有下载链接"); return; }
+  const cands = buildCandidates("asset", { owner, repo, branch, url });
+  if (!cands.length) { alert("当前方案没有资产下载镜像"); return; }
+  downloadUrl(cands[0].url, asset.name || "download");
+}
+
+/* ============================================================
+   批量下载：选择操作
+   ============================================================ */
+function selectAllItems() {
+  selectedPaths = new Set(files.map(f => f.path));
+  updateSelectionUI();
+}
+function selectNoneItems() {
+  selectedPaths.clear();
+  updateSelectionUI();
+}
+function invertSelection() {
+  const next = new Set();
+  for (const f of files) if (!selectedPaths.has(f.path)) next.add(f.path);
+  selectedPaths = next;
+  updateSelectionUI();
+}
+function selectPending() {
+  const next = new Set();
+  for (const f of files) if (!downloadedPaths.has(f.path)) next.add(f.path);
+  selectedPaths = next;
+  updateSelectionUI();
+}
+function clearDownloadProgress() {
+  if (dl.active) { status("请先停止当前下载"); return; }
+  if (!confirm("清除本仓库的下载进度记录？（不会删除已下载的文件）")) return;
+  downloadedPaths.clear();
+  saveDownloaded();
+  renderTree();
+  updateCounts();
+  status("下载进度已清除");
+}
+
+/* ============================================================
+   目录选择
+   ============================================================ */
+async function pickDirectory() {
+  if (!fsSupported) return null;
+  try {
+    const handle = await window.showDirectoryPicker({ mode: "readwrite" });
+    rootDirHandle = handle;
+    pathDisplay.value = handle.name;
+    return handle;
+  } catch (e) {
+    if (e.name !== "AbortError") status("选择目录失败：" + e.message);
+    return null;
+  }
+}
+async function ensurePermission(handle) {
+  try {
+    const opts = { mode: "readwrite" };
+    if ((await handle.queryPermission(opts)) === "granted") return true;
+    return (await handle.requestPermission(opts)) === "granted";
+  } catch (e) { return false; }
+}
+async function writeFileToDir(root, path, data) {
+  const parts = path.split("/");
+  const fileName = parts.pop();
+  let dir = root;
+  for (const p of parts) {
+    dir = await dir.getDirectoryHandle(p, { create: true });
+  }
+  const fh = await dir.getFileHandle(fileName, { create: true });
+  const w = await fh.createWritable();
+  await w.write(new Blob([data]));
+  await w.close();
+}
+
+/* ============================================================
+   ZIP 打包（内置实现）
+   ============================================================ */
+let CRC_TABLE = null;
+function crc32(u8) {
+  if (!CRC_TABLE) {
+    CRC_TABLE = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      CRC_TABLE[i] = c >>> 0;
+    }
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < u8.length; i++) {
+    crc = CRC_TABLE[(crc ^ u8[i]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+async function deflateRaw(u8) {
+  if (typeof CompressionStream === "undefined") return null;
+  try {
+    const stream = new Blob([u8]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch (e) {
+    return null;
+  }
+}
+async function buildZipBlob(entries, onProgress) {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const nameBytes = enc.encode(e.name);
+    const crc = crc32(e.data);
+    const usize = e.data.length;
+    let data = e.data;
+    let method = 0;
+
+    if (usize > 128) {
+      const comp = await deflateRaw(e.data);
+      if (comp && comp.length < usize) { data = comp; method = 8; }
+    }
+    const csize = data.length;
+
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, method, true);
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, csize, true);
+    lv.setUint32(22, usize, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    lh.set(nameBytes, 30);
+    locals.push(lh, data);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, method, true);
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, csize, true);
+    cv.setUint32(24, usize, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centrals.push(ch);
+
+    offset += lh.length + csize;
+    if (onProgress) onProgress((i + 1) / entries.length);
+  }
+
+  const cdSize = centrals.reduce((s, p) => s + p.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const all = locals.concat(centrals).concat([eocd]);
+  return new Blob(all, { type: "application/zip" });
+}
+
+/* ============================================================
+   下载进度 UI
+   ============================================================ */
+function startUiTimer() {
+  if (uiTimer) return;
+  uiTimer = setInterval(updateProgressUI, 250);
+}
+function stopUiTimer() {
+  if (uiTimer) { clearInterval(uiTimer); uiTimer = null; }
+}
+function updateProgressUI() {
+  if (!dl.active) return;
+  const total = dl.totalBytes || 0;
+  const done = Math.min(dl.doneBytes + dl.currentBytes, total);
+  const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+
+  progressBarEl.style.width = pct + "%";
+  progressPercentEl.textContent = pct + "%";
+  statSizeEl.textContent = `${formatSize(done)} / ${formatSize(total)}`;
+  statFilesEl.textContent = `${dl.filesDone} / ${dl.filesTotal}`;
+
+  const now = Date.now();
+  const dt = (now - dl.lastTime) / 1000;
+  if (dt > 0.2) {
+    const inst = Math.max(0, (done - dl.lastBytes) / dt);
+    dl.speed = dl.speed ? dl.speed * 0.6 + inst * 0.4 : inst;
+    dl.lastBytes = done;
+    dl.lastTime = now;
+  }
+  statSpeedEl.textContent = formatSize(dl.speed) + "/s";
+  statEtaEl.textContent = dl.speed > 1 ? formatTime((total - done) / dl.speed) : "--:--";
+}
+function setCurrentFile(path) {
+  currentFileEl.textContent = path;
+  currentFileBarEl.style.width = "0%";
+}
+function addRecent(path, ok) {
+  recentFiles.unshift({ path, ok });
+  if (recentFiles.length > 6) recentFiles.length = 6;
+  renderRecent();
+}
+function renderRecent() {
+  if (!recentFiles.length) { recentListEl.innerHTML = '<span class="muted">暂无</span>'; return; }
+  recentListEl.innerHTML = recentFiles.map(r =>
+    `<div class="recent-item"><span class="name" title="${escapeHtml(r.path)}">${escapeHtml(r.path)}</span>` +
+    `<span class="${r.ok ? "ok" : "bad"}">${r.ok ? "✓" : "✗"}</span></div>`
+  ).join("");
+}
+function setBusy(busy) {
+  downloadBtn.disabled = busy;
+  zipBtn.disabled = busy;
+  cancelBtn.disabled = !busy;
+  document.getElementById("select-all-btn").disabled = busy;
+  document.getElementById("select-none-btn").disabled = busy;
+  document.getElementById("invert-btn").disabled = busy;
+  document.getElementById("select-pending-btn").disabled = busy;
+  document.getElementById("clear-progress-btn").disabled = busy;
+}
+
+/* ============================================================
+   批量下载主流程
+   ============================================================ */
+async function startBatchDownload(mode) {
+  if (dl.active) { status("正在下载中"); return; }
+  if (!repoState.owner || !files.length) { status("请先加载仓库"); return; }
+
+  const targets = files.filter(f => selectedPaths.has(f.path) && !downloadedPaths.has(f.path));
+  if (!targets.length) {
+    status("没有需要下载的文件（可能已全部下载）");
+    return;
+  }
+
+  // 全选 + ZIP：优先使用仓库归档
+  if (mode === "zip" && targets.length === files.length) {
+    if (confirm("已选中全部文件，是否直接下载仓库归档 ZIP（更快）？")) {
+      downloadBranchZip();
+      return;
+    }
+  }
+
+  // 写入目录需要目录句柄
+  if (mode === "files" && fsSupported) {
+    if (!rootDirHandle) {
+      const h = await pickDirectory();
+      if (!h) { status("已取消"); return; }
+    } else if (!(await ensurePermission(rootDirHandle))) {
+      rootDirHandle = null;
+      const h = await pickDirectory();
+      if (!h) { status("已取消"); return; }
+    }
+  }
+
+  const totalBytes = targets.reduce((s, f) => s + f.size, 0);
+  if (mode === "zip" && totalBytes > 512 * 1024 * 1024) {
+    if (!confirm(`选中文件约 ${formatSize(totalBytes)}，ZIP 打包会占用大量内存，确定继续？`)) return;
+  }
+
+  dl.active = true;
+  dl.abort = new AbortController();
+  dl.totalBytes = totalBytes;
+  dl.doneBytes = 0;
+  dl.currentBytes = 0;
+  dl.filesTotal = targets.length;
+  dl.filesDone = 0;
+  dl.lastBytes = 0;
+  dl.lastTime = Date.now();
+  dl.speed = 0;
+  recentFiles = [];
+  renderRecent();
+
+  setBusy(true);
+  startUiTimer();
+  progressTextEl.textContent = "下载中…";
+  progressBarEl.style.width = "0%";
+  currentFileBarEl.style.width = "0%";
+
+  const signal = dl.abort.signal;
+  const { owner, repo, branch } = repoState;
+  const zipEntries = [];
+
+  for (const f of targets) {
+    if (!dl.active) break;
+    setCurrentFile(f.path);
+    try {
+      const { data } = await downloadBinaryWithMirrors(
+        "file",
+        { owner, repo, branch, path: f.path },
+        {
+          signal,
+          onProgress: (received, total) => {
+            dl.currentBytes = received;
+            const denom = f.size || total || 0;
+            currentFileBarEl.style.width = (denom ? Math.min(100, received / denom * 100) : 0) + "%";
+          },
+        }
+      );
+
+      if (mode === "zip") {
+        zipEntries.push({ name: f.path, data });
+      } else if (rootDirHandle) {
+        await writeFileToDir(rootDirHandle, f.path, data);
+      } else {
+        triggerDownload(new Blob([data]), f.path.split("/").pop());
+        await new Promise(r => setTimeout(r, 120));
+      }
+
+      downloadedPaths.add(f.path);
+      saveDownloaded();
+      dl.doneBytes += data.byteLength;
+      dl.currentBytes = 0;
+      addRecent(f.path, true);
+    } catch (e) {
+      if (e.name === "AbortError") {
+        addRecent(f.path, false);
+        status("已取消下载");
+        break;
+      }
+      dl.currentBytes = 0;
+      addRecent(f.path, false);
+      status(`下载失败：${f.path}（${e.message}）`);
+    }
+    dl.filesDone++;
+    updateProgressUI();
+    // 让出主线程
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  // 生成 ZIP
+  if (mode === "zip" && zipEntries.length) {
+    progressTextEl.textContent = "正在打包 ZIP…";
+    progressPercentEl.textContent = "0%";
+    try {
+      const blob = await buildZipBlob(zipEntries, (frac) => {
+        progressBarEl.style.width = (frac * 100) + "%";
+        progressPercentEl.textContent = Math.round(frac * 100) + "%";
+      });
+      const name = `${repo}-${branch}-${zipEntries.length}files.zip`;
+      triggerDownload(blob, name);
+      status(`ZIP 已生成：${name}（${formatSize(blob.size)}）`);
+    } catch (e) {
+      status("ZIP 打包失败：" + e.message);
+    }
+  }
+
+  // 收尾
+  dl.active = false;
+  dl.abort = null;
+  stopUiTimer();
+  setBusy(false);
+  progressBarEl.style.width = "100%";
+  progressPercentEl.textContent = "100%";
+  progressTextEl.textContent = `完成：${dl.filesDone}/${dl.filesTotal} 个文件`;
+  currentFileBarEl.style.width = "0%";
+  currentFileEl.textContent = "-";
+  renderTree();
+  updateCounts();
+  if (!/失败|取消/.test(statusEl.textContent)) {
+    status(`批量下载完成：${dl.filesDone}/${dl.filesTotal} 个文件`);
+  }
+}
+
+function cancelBatchDownload() {
+  if (!dl.active) return;
+  dl.active = false;
+  if (dl.abort) dl.abort.abort();
+  status("正在取消…");
+}
+
+/* ============================================================
+   事件绑定
+   ============================================================ */
+
+// 方案
+schemeSelect.onchange = () => {
+  state.activeSchemeId = schemeSelect.value;
+  saveState();
+  renderMirrors();
+};
+document.getElementById("import-btn").onclick = () => document.getElementById("import-file").click();
+document.getElementById("import-file").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  importSchemes(await file.text());
+  e.target.value = "";
+};
+document.getElementById("export-btn").onclick = exportActive;
+document.getElementById("delete-scheme-btn").onclick = () => {
+  const s = activeScheme();
+  if (s.builtin) { alert("内置方案不可删除。"); return; }
+  if (!confirm(`确定删除方案「${s.name}」？`)) return;
+  state.schemes = state.schemes.filter(x => x.id !== s.id);
+  state.activeSchemeId = state.schemes[0].id;
+  saveState();
+  renderSchemeSelect();
+  renderMirrors();
+};
+document.getElementById("reset-btn").onclick = () => {
+  if (!confirm("恢复默认将清空导入的方案与测速结果，确定？")) return;
+  localStorage.removeItem(STORAGE_KEY);
+  state = loadState();
+  renderSchemeSelect();
+  renderMirrors();
+  status("已恢复默认");
+};
+document.getElementById("m-select-all-btn").onclick = () => {
+  activeScheme().mirrors.forEach(m => { m.enabled = true; });
+  saveState();
+  renderMirrors();
+};
+document.getElementById("m-select-none-btn").onclick = () => {
+  activeScheme().mirrors.forEach(m => { m.enabled = false; });
+  saveState();
+  renderMirrors();
+};
+document.getElementById("test-all-btn").onclick = testAll;
+
+// 仓库
+document.getElementById("load-btn").onclick = loadRepo;
+repoInput.addEventListener("keydown", e => { if (e.key === "Enter") loadRepo(); });
+branchInput.addEventListener("keydown", e => { if (e.key === "Enter") loadRepo(); });
+document.getElementById("test-repo-btn").onclick = () => {
+  repoInput.value = `${TEST_OWNER}/${TEST_REPO}`;
+  branchInput.value = TEST_BRANCH;
+  loadRepo();
+};
+
+// 标签页
+document.querySelectorAll(".tabs button").forEach(b => {
+  b.onclick = () => setActiveTab(b.dataset.tab);
+});
+
+// 文件
+downloadFileBtn.onclick = downloadCurrentFile;
+openFileBtn.onclick = openCurrentFile;
+document.getElementById("download-branch-zip").onclick = downloadBranchZip;
+document.getElementById("refresh-tags").onclick = refreshTags;
+document.getElementById("download-tag-zip").onclick = downloadTagZip;
+
+// 树搜索
+let searchTimer = null;
+treeSearchEl.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    treeSearch = treeSearchEl.value;
+    renderTree();
+  }, 200);
+});
+
+// 批量下载
+document.getElementById("select-all-btn").onclick = selectAllItems;
+document.getElementById("select-none-btn").onclick = selectNoneItems;
+document.getElementById("invert-btn").onclick = invertSelection;
+document.getElementById("select-pending-btn").onclick = selectPending;
+document.getElementById("clear-progress-btn").onclick = clearDownloadProgress;
+document.getElementById("choose-path-btn").onclick = async () => {
+  if (!fsSupported) { alert("当前浏览器不支持选择目录，将使用浏览器下载。"); return; }
+  await pickDirectory();
+};
+downloadBtn.onclick = () => startBatchDownload("files");
+zipBtn.onclick = () => startBatchDownload("zip");
+cancelBtn.onclick = cancelBatchDownload;
+
+/* ============================================================
+   初始化
+   ============================================================ */
+(function init() {
+  renderSchemeSelect();
+  renderMirrors();
+  setModule("meta", null);
+  setModule("tree", null);
+  setModule("readme", null);
+  setModule("releases", null);
+  renderHistoryDatalist();
+  renderRecent();
+  fsSupportEl.textContent = fsSupported
+    ? "支持写入本地目录"
+    : "不支持目录写入，将使用浏览器下载";
+  updateCounts();
+  status("就绪 | 内置方案仅 jsDelivr 与直连；其他代理请导入 JSON");
+})();
+</script>
+</body>
+</html>
